@@ -1,0 +1,93 @@
+version: "3.8"
+
+services:
+  api:
+    build:
+      context: .
+      target: api
+    ports:
+      - "${API_PORT:-3000}:3000"
+    volumes:
+      - ./uploads:/app/uploads
+      - ./processed_media:/app/processed_media
+    environment:
+      API_PORT: 3000
+      DATABASE_URL: ${DATABASE_URL:-jdbc:postgresql://db:5432/video_processing}
+      DATABASE_USERNAME: ${DATABASE_USERNAME:-user}
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD:-password}
+      REDIS_URL: ${REDIS_URL:-redis://queue:6379}
+      WORKER_ENABLED: "false"
+      JOB_QUEUE_NAME: ${JOB_QUEUE_NAME:-video-processing-jobs}
+      UPLOAD_DIR: /app/uploads
+      PROCESSED_MEDIA_DIR: /app/processed_media
+      FFMPEG_TIMEOUT_SECONDS: ${FFMPEG_TIMEOUT_SECONDS:-600}
+      QUEUE_POLL_TIMEOUT_SECONDS: ${QUEUE_POLL_TIMEOUT_SECONDS:-5}
+    depends_on:
+      db:
+        condition: service_healthy
+      queue:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    build:
+      context: .
+      target: worker
+    volumes:
+      - ./uploads:/app/uploads
+      - ./processed_media:/app/processed_media
+    environment:
+      API_PORT: 3000
+      DATABASE_URL: ${DATABASE_URL:-jdbc:postgresql://db:5432/video_processing}
+      DATABASE_USERNAME: ${DATABASE_USERNAME:-user}
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD:-password}
+      REDIS_URL: ${REDIS_URL:-redis://queue:6379}
+      WORKER_ENABLED: "true"
+      JOB_QUEUE_NAME: ${JOB_QUEUE_NAME:-video-processing-jobs}
+      UPLOAD_DIR: /app/uploads
+      PROCESSED_MEDIA_DIR: /app/processed_media
+      FFMPEG_TIMEOUT_SECONDS: ${FFMPEG_TIMEOUT_SECONDS:-600}
+      QUEUE_POLL_TIMEOUT_SECONDS: ${QUEUE_POLL_TIMEOUT_SECONDS:-5}
+    depends_on:
+      db:
+        condition: service_healthy
+      queue:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  db:
+    image: postgres:13
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
+      POSTGRES_DB: ${POSTGRES_DB:-video_processing}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  queue:
+    image: redis:6.2
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:
